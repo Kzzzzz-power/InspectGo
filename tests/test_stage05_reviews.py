@@ -150,3 +150,39 @@ def test_valid_confirmation_survives_later_acquisition_failure(ctx):
     failure.update(status='unavailable',value_json=None)
     snapshot['as_of']=(datetime.fromisoformat(confirmation['valid_until'])+timedelta(seconds=1)).isoformat()
     assert evaluate(snapshot)[1]['state']=='unknown'
+
+
+@pytest.mark.parametrize('close_status', ['cancelled', 'completed'])
+def test_historical_run_preserves_pending_review(ctx, close_status):
+    c, store = ctx
+    prepared, _, review = setup(c)
+    cutoff = datetime.now(timezone.utc).isoformat()
+    if close_status == 'completed':
+        closed = submit(c, prepared, review)
+    else:
+        closed = c.post('/api/reviews/' + review['review_id'] + '/transition', json={
+            'version': review['version'], 'status': 'cancelled',
+            'reason': '现场暂不可达', 'request_id': 'close-after-cutoff',
+        })
+    assert closed.status_code == 200, closed.text
+    closed_review = closed.json()['review']
+
+    response = c.post('/api/runs', json={
+        'inspection_round_id': prepared['inspection_round_id'], 'scenario_id': 'S1',
+        'as_of': cutoff, 'request_id': 'before-review-closure',
+    })
+    assert response.status_code == 200, response.text
+    historical = response.json()
+    assert historical['statistics']['pending_review_count'] == 1
+    historical_review = next(r for r in historical['input_snapshot']['review_snapshot']
+                             if r['review_id'] == review['review_id'])
+    assert historical_review['status'] == 'pending'
+    assert historical_review['completed_at'] is None
+
+    response = c.post('/api/runs', json={
+        'inspection_round_id': prepared['inspection_round_id'], 'scenario_id': 'S1',
+        'as_of': closed_review['completed_at'], 'request_id': 'at-review-closure',
+    })
+    assert response.status_code == 200, response.text
+    assert response.json()['statistics']['pending_review_count'] == 0
+    assert c.get('/api/reviews/' + review['review_id']).json()['review']['status'] == close_status

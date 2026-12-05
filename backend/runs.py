@@ -50,8 +50,11 @@ def storage_proof(store, rid):
     # Independent process reopens committed history: this is more than connection reuse.
     history=next(p for p in proof if p['evidence_type']=='history_query')
     script='import sqlite3,sys; c=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True); print(c.execute("SELECT content_hash FROM evidence WHERE evidence_id=?",(sys.argv[2],)).fetchone()[0])'
-    result=subprocess.run([sys.executable,'-B','-c',script,str(store.path.resolve()),history['evidence_id']],
-                          capture_output=True,text=True,timeout=10)
+    try:
+        result=subprocess.run([sys.executable,'-B','-c',script,str(store.path.resolve()),history['evidence_id']],
+                              capture_output=True,text=True,timeout=10)
+    except subprocess.TimeoutExpired:
+        raise HTTPException(503,'独立进程重新查询超时，尚不能确认历史可靠留存，请重试。') from None
     matched=result.returncode==0 and result.stdout.strip()==history['content_hash']
     if not matched:
         raise HTTPException(503,'独立进程重新查询失败，尚不能确认历史可靠留存。')

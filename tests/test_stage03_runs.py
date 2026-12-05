@@ -187,3 +187,21 @@ def test_legacy_review_upload_inherits_scope_and_rejects_cross_round(context,mon
     assert response.status_code==200,response.text
     assert response.json()['inspection_round_id']==payload['inspection_round_id']
     assert client.post(endpoint,data=form).json()==response.json()
+
+
+def test_independent_sqlite_readback_timeout_allows_retry(context, monkeypatch):
+    from subprocess import TimeoutExpired
+    from backend import runs
+
+    client, _, payload = context
+
+    def timeout(command, *, capture_output, text, timeout):
+        raise TimeoutExpired(command, timeout)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(runs.subprocess, 'run', timeout)
+        response = client.post('/api/runs', json=payload)
+
+    assert response.status_code == 503, response.text
+    assert '超时' in response.json()['detail']
+    assert execute(context)['status'] == 'completed'

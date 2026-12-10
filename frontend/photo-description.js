@@ -58,22 +58,35 @@ export function initPhotoDescription({el, button, api, postJSON}) {
     }
     controls();
   }
-  function schedule(entry, token) {
+  const pollInterval = 1200;
+  const maxPollDelay = 12000;
+  function schedule(entry, token, delay = pollInterval) {
     stop();
     if (valid(entry, token) && dialog.open && !document.hidden && ['queued','running'].includes(entry.job?.status))
-      timer = setTimeout(() => poll(entry, token), 1200);
+      timer = setTimeout(() => poll(entry, token, delay), delay);
   }
-  async function poll(entry, token) {
+  async function poll(entry, token, delay) {
     if (!valid(entry, token) || !dialog.open || document.hidden) return;
     const version = entry.readVersion = (entry.readVersion || 0) + 1;
     const current = () => valid(entry, token) && entry.readVersion === version;
-    try {const job = await api('/api/photo-descriptions/' + encodeURIComponent(entry.job.description_id)); if (!current()) return; entry.job = job; entry.readError = null;}
-    catch (error) {if (!current()) return; entry.readError = error.message;}
-    if (!current()) return;
+    try {
+      const job = await api('/api/photo-descriptions/' + encodeURIComponent(entry.job.description_id));
+      if (!current()) return;
+      entry.job = job;
+      entry.readError = null;
+    } catch (error) {
+      if (!current()) return;
+      entry.readError = error.message;
+      show(entry);
+      if (!error.status || error.status === 429 || error.status >= 500)
+        schedule(entry, token, Math.min(delay * 2, maxPollDelay));
+      return;
+    }
     show(entry);
-    if (!entry.readError) schedule(entry, token);
+    schedule(entry, token);
   }
   async function load(entry, token) {
+    stop();
     const version = entry.readVersion = (entry.readVersion || 0) + 1;
     const current = () => valid(entry, token) && entry.readVersion === version;
     entry.loading = true; controls();

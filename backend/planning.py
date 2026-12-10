@@ -1,5 +1,4 @@
 """Frozen plan definitions and append-only planning input evidence."""
-from math import isfinite
 from fastapi import HTTPException
 from .configuration import CONFIG,read_json
 from . import evidence as ev,service
@@ -13,7 +12,7 @@ def validate(overrides):
     output={}
     if 'remaining_minutes' in overrides:
         value=overrides['remaining_minutes']
-        if type(value) not in (int,float) or not isfinite(value) or not 0<=value<=1440:
+        if type(value) not in (int,float) or not 0<=value<=1440:
             raise HTTPException(422,'remaining_minutes 必须为 0–1440 的有限数字，表示当前输入快照的剩余时间。')
         output['remaining_minutes']=value
     if 'resources' in overrides:

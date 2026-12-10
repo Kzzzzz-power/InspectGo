@@ -48,7 +48,9 @@ def test_independent_s2_s3_and_time_override_preserve_s1(ctx):
         assert db.execute('SELECT COUNT(*) FROM plan_results WHERE run_id=?',(r3['run_id'],)).fetchone()[0]==3
         assert db.execute('SELECT COUNT(*) FROM blockers WHERE run_id=?',(r2['run_id'],)).fetchone()[0]>0
 
-@pytest.mark.parametrize('value',[-1,True,'15',None,100000])
+@pytest.mark.parametrize('value', [-1, True, '15', None, 100000,
+    pytest.param(10**400, id='huge-positive-integer'),
+    pytest.param(-(10**400), id='huge-negative-integer')])
 def test_invalid_time_input_rejected(ctx,value):
     client,_=ctx;s3=prepare(client,'S3')
     response=client.post('/api/runs',json={'scenario_id':'S3','inspection_round_id':s3['inspection_round_id'],'as_of':s3['as_of'],'request_id':'bad','input_overrides':{'remaining_minutes':value}})

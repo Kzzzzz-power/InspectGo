@@ -119,3 +119,14 @@ def test_plan_context_can_answer_who_without_sending_inspector_records():
     assert item['required_resources']==['P1','access_coordinator']
     assert item['estimate_basis']=='案例预计耗时'
     assert 'MUST_NOT_SEND' not in json.dumps(item)
+
+
+@pytest.mark.parametrize('choices', [[None], ['invalid'], [[]], [], None, {}])
+def test_malformed_model_choices_return_format_error(monkeypatch, choices):
+    configured(monkeypatch)
+    with httpx.Client(transport=httpx.MockTransport(
+        lambda request: httpx.Response(200, json={'choices': choices})
+    )) as client:
+        result = m.explain(RUN, STEPS, '解释', client=client)
+    assert result['status'] == 'error' and result['value'] is None
+    assert result['error'] == '模型输出格式或证据引用未通过校验，已停止展示该回答。'

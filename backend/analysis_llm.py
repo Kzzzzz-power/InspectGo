@@ -98,7 +98,11 @@ def explain(run,steps,question,*,client=None):
             for chunk in response.iter_bytes():
                 chunks.extend(chunk)
                 if len(chunks)>131072:raise ValueError('response too large')
-        raw=json.loads(chunks);choice=raw['choices'][0]
+        raw=json.loads(chunks)
+        choices=raw['choices']
+        if not isinstance(choices,list) or not choices or not isinstance(choices[0],dict):
+            raise ValueError('invalid choices')
+        choice=choices[0]
         if cfg['key'] in chunks.decode('utf-8'):raise ValueError('secret echoed')
         if choice.get('finish_reason')!='stop':raise ValueError('incomplete response')
         answer=json.loads(choice['message']['content'])

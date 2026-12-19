@@ -28,7 +28,10 @@ def fetch_weather(*, client=None):
                 content.extend(block)
                 if len(content)>65536:raise ValueError('response size')
         import json
-        data=json.loads(content);units=data['current_units'];current=data['current']
+        data=json.loads(content)
+        units=data['current_units'];current=data['current']
+        if not isinstance(units,dict) or not isinstance(current,dict):
+            raise ValueError('weather response structure')
         if units.get('time')!='unixtime' or units.get('temperature_2m')!='°C' or units.get('relative_humidity_2m')!='%':
             raise ValueError('units')
         for field,low,high in [('temperature_2m',-90,65),('relative_humidity_2m',0,100)]:

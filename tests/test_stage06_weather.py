@@ -37,3 +37,18 @@ def test_weather_network_failure_is_explicit():
     value=provider()(client=httpx.Client(transport=httpx.MockTransport(offline)))
     assert value['status']=='unavailable' and value['value'] is None
     assert 'private network detail' not in str(value)
+
+
+@pytest.mark.parametrize('units', [None, [], 'unknown'])
+def test_malformed_weather_units_return_format_error(units):
+    body = {
+        'latitude': 31.23, 'longitude': 121.47, 'current_units': units,
+        'current': {'time': int(datetime.now(timezone.utc).timestamp()),
+                    'temperature_2m': 20, 'relative_humidity_2m': 50},
+    }
+    with httpx.Client(transport=httpx.MockTransport(lambda request: httpx.Response(200, json=body))) as client:
+        result = provider()(client=client)
+    assert result['status'] == 'error'
+    assert result['value'] is None and result['observed_at'] is None
+    assert result['retrieved_at']
+    assert result['error'] == '天气响应格式、单位、地点或时效无法核验，不采纳。'

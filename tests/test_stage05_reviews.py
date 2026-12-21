@@ -176,6 +176,9 @@ def test_historical_run_preserves_pending_review(ctx, close_status):
     assert historical['statistics']['pending_review_count'] == 1
     historical_review = next(r for r in historical['input_snapshot']['review_snapshot']
                              if r['review_id'] == review['review_id'])
+    assert historical_review['version'] == review['version']
+    assert historical_review['conclusion'] == review['conclusion']
+    assert historical_review['updated_at'] == review['updated_at']
     assert historical_review['status'] == 'pending'
     assert historical_review['completed_at'] is None
 
@@ -186,3 +189,31 @@ def test_historical_run_preserves_pending_review(ctx, close_status):
     assert response.status_code == 200, response.text
     assert response.json()['statistics']['pending_review_count'] == 0
     assert c.get('/api/reviews/' + review['review_id']).json()['review']['status'] == close_status
+
+
+@pytest.mark.parametrize('latest_conclusion', ['unknown', 'normal'])
+def test_historical_review_preserves_each_version_and_conclusion(ctx, latest_conclusion):
+    c, store = ctx
+    prepared, _, original = setup(c)
+    initial_cutoff = datetime.now(timezone.utc).isoformat()
+    first = submit(c, prepared, original, 'unknown', request_id='unknown-first')
+    assert first.status_code == 200, first.text
+    middle = first.json()['review']
+    second = submit(c, prepared, middle, latest_conclusion, request_id='confirmed-second')
+    assert second.status_code == 200, second.text
+    latest = second.json()['review']
+    for index, (cutoff, expected) in enumerate([
+        (initial_cutoff, original),
+        (middle['updated_at'], middle),
+        (latest['updated_at'], latest),
+    ]):
+        response = c.post('/api/runs', json={
+            'inspection_round_id': prepared['inspection_round_id'], 'scenario_id': 'S1',
+            'as_of': cutoff, 'request_id': 'historical-version-' + str(index),
+        })
+        assert response.status_code == 200, response.text
+        snapshot = next(r for r in response.json()['input_snapshot']['review_snapshot']
+                        if r['review_id'] == original['review_id'])
+        for field in ('version', 'status', 'conclusion', 'updated_at', 'completed_at'):
+            assert snapshot.get(field) == expected.get(field), field
+    assert c.get('/api/reviews/' + original['review_id']).json()['review']['version'] == latest['version']

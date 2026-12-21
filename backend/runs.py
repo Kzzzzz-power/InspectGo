@@ -77,14 +77,27 @@ def round_facts(conn,rid,cutoff):
     reviews=[dict(r) for r in conn.execute('''SELECT DISTINCT r.* FROM reviews r
         LEFT JOIN evidence e ON e.review_id=r.review_id LEFT JOIN runs run ON run.run_id=r.trigger_run_id
         WHERE (e.inspection_round_id=? OR run.inspection_round_id=? OR r.inspection_round_id=?) AND r.created_at<=?''',(rid,rid,rid,cutoff))]
-    # The review row holds the current state. A closure after the cutoff
-    # must not affect the pending count or task judgment in this snapshot.
+    # Recover the complete saved version, including pending-to-pending updates.
     cutoff_time = service.timestamp(cutoff)
     for review in reviews:
-        if review['status'] in ('completed', 'cancelled', 'timeout'):
-            closed_at = service.timestamp(review.get('completed_at') or review['updated_at'])
-            if closed_at is not None and closed_at > cutoff_time:
-                review.update(status='pending', conclusion=None, completed_at=None, close_reason=None)
+        if service.timestamp(review['updated_at']) <= cutoff_time:
+            continue
+        history = conn.execute('''
+            SELECT json_extract(response_json,'$.review') AS snapshot
+            FROM request_receipts
+            WHERE json_extract(response_json,'$.review.review_id')=?
+            UNION ALL
+            SELECT state.value AS snapshot
+            FROM review_runs, json_each(payload_json,'$._frozen.reviews') AS state
+            WHERE review_runs.review_id=? AND json_extract(state.value,'$.review_id')=?
+            ''', (review['review_id'], review['review_id'], review['review_id']))
+        versions = [json.loads(row['snapshot']) for row in history]
+        eligible = [state for state in versions
+                    if service.timestamp(state['updated_at']) <= cutoff_time]
+        if not eligible:
+            raise HTTPException(409,'缺少该复核截止时刻的历史版本，请选择有可追溯记录的截止时间。')
+        previous = max(eligible, key=lambda state: (service.timestamp(state['updated_at']), state['version']))
+        review.update(previous)
     return round_value,records,proofs,reviews
 
 
